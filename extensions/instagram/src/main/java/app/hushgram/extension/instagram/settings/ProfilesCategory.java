@@ -330,6 +330,11 @@ final class ProfilesCategory {
                         L10n.t("Opening someone's profile takes you on to their posts as a scrolling list of full "
                                 + "posts. Go Back for the grid. Your own profile keeps its grid.")));
             }
+            if (build.contains(PatchFamily.PROFILE_PICTURE)) {
+                profiles.addPreference(toggle(context, Settings.PROFILE_FILTER_POSTS_BUTTON,
+                        L10n.t("Filter regular posts from Reels"),
+                        L10n.t("Adds a filter button to a profile's top bar to hide Reels and show only regular posts.")));
+            }
             if (build.contains(PatchFamily.PROFILE_GRID_JUMP)) {
                 profiles.addPreference(toggle(context, Settings.PROFILE_GRID_JUMP, L10n.t("Jump a profile's posts to a date"),
                         L10n.t("Puts a calendar on a profile's top bar. Pick a day and the posts grid goes back to "

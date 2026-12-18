@@ -4378,6 +4378,18 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_profile_extras_button", FALSE,
                     parentsAny(SAVE_PROFILE_PICTURES, VIEW_PROFILE_PICTURES, COPY_PROFILE_TEXT, SAVED_PROFILES));
 
+    /** One-tap button on a profile's top bar to filter regular posts from Reels. */
+    public static final BooleanSetting PROFILE_FILTER_POSTS_BUTTON =
+            new BooleanSetting("hushgram_profile_filter_posts_button", TRUE);
+
+    /** One-tap button on a profile's top bar to download all photo posts and Reel cover photos. */
+    public static final BooleanSetting PROFILE_BULK_DOWNLOAD_BUTTON =
+            new BooleanSetting("hushgram_profile_bulk_download_button", TRUE);
+
+    /** One-tap button in the story viewer header to download all stories as photos with rate-limit compliance. */
+    public static final BooleanSetting STORY_SAVE_ALL_PHOTOS_BUTTON =
+            new BooleanSetting("hushgram_story_save_all_photos_button", TRUE);
+
     /**
      * An (i) on a profile, next to the three dots, opens Instagram's About this account for that
      * account ({@link app.hushgram.extension.instagram.download.ProfileExtras}). Instagram dropped

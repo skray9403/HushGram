@@ -170,6 +170,7 @@ public final class GridJump {
 
     /** Injected in the posts tab's onResume, right after its super call. Never throws. */
     public static void resumed(Object tab) {
+        ProfilePostFilter.tabResumed(tab);
         try {
             HookStatus.invoked(FamilyNames.PROFILE_GRID_JUMP);
             if (tab == null || !on()) return;

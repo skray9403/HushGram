@@ -78,6 +78,8 @@ final class Downloader {
         REFUSED,
         /** The file is bigger than a save will hold. */
         TOO_LARGE,
+        /** The server asked the client to slow down (HTTP 429 or 503). */
+        RATE_LIMITED,
         /** The person saving stopped it. */
         CANCELLED
     }
@@ -260,9 +262,16 @@ final class Downloader {
         final boolean cutOff;
         /** The sound fetch, rather than the picture fetch or the join, ended a DASH attempt. */
         final boolean soundFetchFailed;
+        /** Milliseconds to wait before retrying after HTTP 429/503, or -1 if none was announced. */
+        final long retryAfterMs;
 
         private Result(Status status, String reason, String mime, boolean lower, boolean noRoom, boolean lowStorage,
                 boolean cutOff, boolean soundFetchFailed) {
+            this(status, reason, mime, lower, noRoom, lowStorage, cutOff, soundFetchFailed, -1L);
+        }
+
+        private Result(Status status, String reason, String mime, boolean lower, boolean noRoom, boolean lowStorage,
+                boolean cutOff, boolean soundFetchFailed, long retryAfterMs) {
             this.status = status;
             this.reason = reason;
             this.mime = mime;
@@ -271,6 +280,7 @@ final class Downloader {
             this.lowStorage = lowStorage;
             this.cutOff = cutOff;
             this.soundFetchFailed = soundFetchFailed;
+            this.retryAfterMs = retryAfterMs;
         }
 
         static Result ok(String mime) {
@@ -279,6 +289,11 @@ final class Downloader {
 
         static Result fail(Status status, String reason) {
             return new Result(status, reason, null, false, false, false, false, false);
+        }
+
+        static Result rateLimited(int code, long retryAfterMs) {
+            return new Result(Status.RATE_LIMITED, "the server answered " + code, null, false, false, false, false,
+                    false, retryAfterMs);
         }
 
         /** A fetch the network ended partway (#546). */
@@ -347,6 +362,8 @@ final class Downloader {
         long length;
         /** The Content-Range of a 206, the answer to a fetch that goes on from a cut-off. */
         String range;
+        /** The Retry-After header from a 429 or 503 response, if any. */
+        String retryAfter;
         InputStream stream;
         private boolean closed;
 
@@ -528,6 +545,11 @@ final class Downloader {
             Partial partial) throws IOException {
         if (progress.cancelled()) return cancelled();
         int code = response.code;
+        if (code == 429 || code == 503) {
+            drain(response, progress);
+            if (progress.cancelled()) return cancelled();
+            return Result.rateLimited(code, parseRetryAfterMs(response.retryAfter));
+        }
         if (code == 401 || code == 403 || code == 410) {
             drain(response, progress);
             if (progress.cancelled()) return cancelled();
@@ -629,6 +651,31 @@ final class Downloader {
      * The first byte, last byte and whole length a {@code Content-Range: bytes a-b/n} header
      * names, with -1 for an unknown length ({@code /*}), or null for anything else.
      */
+    /**
+     * Parses an HTTP {@code Retry-After} header (delta-seconds or HTTP-date) into milliseconds,
+     * returning -1 if absent or unreadable.
+     */
+    static long parseRetryAfterMs(String header) {
+        if (header == null) return -1L;
+        String value = header.trim();
+        if (value.isEmpty()) return -1L;
+        try {
+            long seconds = Long.parseLong(value);
+            return seconds > 0 ? seconds * 1000L : 0L;
+        } catch (NumberFormatException ignored) {
+            try {
+                java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat(
+                        "EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
+                java.util.Date parsed = fmt.parse(value);
+                if (parsed == null) return -1L;
+                long delta = parsed.getTime() - System.currentTimeMillis();
+                return Math.max(0L, delta);
+            } catch (Throwable ignoredDate) {
+                return -1L;
+            }
+        }
+    }
+
     static long[] contentRange(String header) {
         if (header == null) return null;
         String value = header.trim();
@@ -755,7 +802,12 @@ final class Downloader {
                         if (declaresKind(mimeOf(response.type), kind) && response.length <= maxBytes) {
                             response.stream = connection.getInputStream();
                         }
-                    } else response.stream = connection.getErrorStream();
+                    } else {
+                        if (code == 429 || code == 503) {
+                            response.retryAfter = connection.getHeaderField("Retry-After");
+                        }
+                        response.stream = connection.getErrorStream();
+                    }
                     if (progress.cancelled()) return cancelled();
                     handedBack = true;
                     return response;

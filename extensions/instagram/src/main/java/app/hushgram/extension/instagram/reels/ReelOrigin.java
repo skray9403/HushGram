@@ -49,6 +49,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import app.hushgram.extension.instagram.download.InstagramMedia;
+import app.hushgram.extension.instagram.profile.ProfilePostFilter;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.ScreenColors;
 import app.hushgram.extension.instagram.settings.Settings;
@@ -535,6 +536,7 @@ public final class ReelOrigin {
      * can match (#689); otherwise any name it had is dropped. Never throws.
      */
     public static void postsTileBound(Object tile, Object media) {
+        ProfilePostFilter.tileBound(tile, media);
         postsTileBound(tile, media, ReelOrigin::switchedOn);
     }
 

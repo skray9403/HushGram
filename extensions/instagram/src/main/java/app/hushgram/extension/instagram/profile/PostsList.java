@@ -85,6 +85,7 @@ public final class PostsList {
 
     /** Called first in the posts tab's onResume with the tab. Never throws. */
     public static void resumed(Object tab) {
+        ProfilePostFilter.tabResumed(tab);
         resumed(tab, PostsList::switchedOn);
     }
 

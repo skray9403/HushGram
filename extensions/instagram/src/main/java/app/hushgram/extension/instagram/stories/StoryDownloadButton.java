@@ -156,6 +156,7 @@ public final class StoryDownloadButton {
     public static void bind(Object item, Object holder, Object reel, Object session) {
         show(item, holder, reel, session, PATCHED, StoryDownloadButton::onTheStory, StoryButtonRows::byThumb,
                 StoryDownload::saveStory, StoryDownload::askWithRows);
+        StorySaveAllPhotosButton.bind(item, holder, reel, session, PATCHED, StorySaveAllPhotosButton::switchedOn);
         StoryTextButton.bind(item, holder, PATCHED, StoryTextButton::switchedOn);
     }
 

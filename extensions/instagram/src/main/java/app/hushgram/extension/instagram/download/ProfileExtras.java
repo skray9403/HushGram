@@ -32,6 +32,7 @@ import java.util.WeakHashMap;
 
 import app.hushgram.extension.instagram.misc.GlassMenu;
 import app.hushgram.extension.instagram.profile.GridJump;
+import app.hushgram.extension.instagram.profile.ProfilePostFilter;
 import app.hushgram.extension.instagram.reels.HomeHeader;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
@@ -341,7 +342,8 @@ public final class ProfileExtras {
                 if (wanted()) HookStatus.counted(ROUTE, NOT_PLACED);
                 return;
             }
-            boolean folding = state.folded && (GridJump.wanted() || aboutWanted());
+            boolean folding = state.folded && (GridJump.wanted() || aboutWanted()
+                    || ProfilePostFilter.wanted() || ProfileBulkDownload.wanted());
             if (state.folded) {
                 View calendar = GridJump.calendarIn(row);
                 if (calendar != null) row.removeView(calendar);
@@ -361,7 +363,11 @@ public final class ProfileExtras {
                 row.addView(existing, 0, params(row));
                 HookStatus.counted(ROUTE, PLACED);
             }
-            placeAbout(row, bar, state, existing != null ? 1 : 0);
+            int nextIndex = existing != null ? 1 : 0;
+            placeAbout(row, bar, state, nextIndex);
+            if (findAbout(row) != null) nextIndex++;
+            if (ProfilePostFilter.place(row, bar, state.user, nextIndex, state.folded) != null) nextIndex++;
+            ProfileBulkDownload.place(row, bar, state.user, nextIndex, state.folded);
             watch(bar, row, state);
         } catch (Throwable failure) {
             HookStatus.threw(ROUTE, "profile extras button", failure);
@@ -418,7 +424,8 @@ public final class ProfileExtras {
     /** How many of HushGram's buttons show in [row]: the calendar, this one and About this account. */
     private static int ours(ViewGroup row) {
         int count = 0;
-        for (View button : new View[] {GridJump.calendarIn(row), find(row), findAbout(row)}) {
+        for (View button : new View[] {GridJump.calendarIn(row), find(row), findAbout(row),
+                ProfilePostFilter.find(row), ProfileBulkDownload.find(row)}) {
             if (button != null && button.getVisibility() == View.VISIBLE) count++;
         }
         return count;
@@ -533,6 +540,16 @@ public final class ProfileExtras {
             if (state.folded) {
                 if (GridJump.wanted()) entries.add(new ProfilePicture.Entry(L10n.t(context, "Jump to a date"), view -> GridJump.press(button)));
                 if (aboutWanted()) entries.add(new ProfilePicture.Entry(L10n.t(context, "About this account"), view -> pressAbout(button, bar)));
+                if (ProfilePostFilter.wanted()) {
+                    String filterLabel = ProfilePostFilter.isFiltering()
+                            ? L10n.t(context, "Show all posts and Reels")
+                            : L10n.t(context, "Filter regular posts from Reels");
+                    entries.add(new ProfilePicture.Entry(filterLabel, view -> ProfilePostFilter.toggle(button, bar)));
+                }
+                if (ProfileBulkDownload.wanted()) {
+                    entries.add(new ProfilePicture.Entry(L10n.t(context, "Download all photos and reel covers"),
+                            view -> ProfileBulkDownload.press(button, bar, user)));
+                }
             }
             if (entries.isEmpty()) {
                 HookStatus.counted(ROUTE, EMPTY);

@@ -112,6 +112,14 @@ final class DownloadsCategory {
                         L10n.t("Puts a button next to the three dots on profiles that opens HushGram's profile actions. "
                                 + "Needs Save profile picture, View profile picture or Copy username and bio on. "
                                 + "The rows in the three-dot menu stay too.")));
+                downloads.addPreference(toggle(context, Settings.PROFILE_BULK_DOWNLOAD_BUTTON,
+                        L10n.t("Download all profile photos and reel covers"),
+                        L10n.t("Adds a button to a profile's top bar that scans the posts grid and downloads every photo post and Reel cover photo sequentially within rate limits.")));
+            }
+            if (build.contains(PatchFamily.STORY_DOWNLOAD)) {
+                downloads.addPreference(toggle(context, Settings.STORY_SAVE_ALL_PHOTOS_BUTTON,
+                        L10n.t("Save all stories as photos button"),
+                        L10n.t("Adds a one-tap button in the story viewer to download all stories in the reel as photos sequentially while respecting rate limits.")));
             }
             if (build.contains(PatchFamily.VOICE_MESSAGE)) {
                 downloads.addPreference(toggle(context, Settings.DOWNLOAD_VOICE_MESSAGES, L10n.t("Download voice messages"),

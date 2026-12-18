@@ -729,7 +729,7 @@ public final class MediaSave {
     // ---------------------------------------------------------------- internals
 
     /** The renditions whose address {@code HttpURLConnection} can fetch at all. Never null. */
-    private static List<Rendition> usable(List<Rendition> renditions) {
+    static List<Rendition> usable(List<Rendition> renditions) {
         List<Rendition> usable = new ArrayList<>();
         if (renditions == null) return usable;
         for (Rendition rendition : renditions) {
@@ -1161,7 +1161,7 @@ public final class MediaSave {
         }
     }
 
-    private static List<Rendition> metaOnly(List<Rendition> renditions) {
+    static List<Rendition> metaOnly(List<Rendition> renditions) {
         List<Rendition> kept = new ArrayList<>();
         for (Rendition rendition : renditions) {
             if (MediaUrlPolicy.shapeRefusal(rendition.url) == null) kept.add(rendition);
@@ -1748,7 +1748,7 @@ public final class MediaSave {
      * <p>Never the Activity. A download outlives the screen that started it, and holding the
      * Activity across it is a leak.
      */
-    private static Context ready(Context context) {
+    static Context ready(Context context) {
         if (context == null) return null;
 
         Context application = context.getApplicationContext();
@@ -1779,7 +1779,7 @@ public final class MediaSave {
     /** Hands each save's details to a test, which can't see the name of a save that fails. Never set on a phone. */
     static volatile java.util.function.Consumer<PostDetails> detailsForTests;
 
-    private static void observeDetails(PostDetails known) {
+    static void observeDetails(PostDetails known) {
         Consumer<PostDetails> watching = detailsForTests;
         if (watching != null) watching.accept(known);
     }
@@ -1866,10 +1866,10 @@ public final class MediaSave {
         }
     }
 
-    private interface Work { void run(SaveControl.Save save); }
+    interface Work { void run(SaveControl.Save save); }
 
     /** Atomically admits one logical save and retires it for every normal result. */
-    private static Thread launch(Context application, boolean video, int pages, String poster,
+    static Thread launch(Context application, boolean video, int pages, String poster,
             SaveLeftovers.Waiting line, Work work, Consumer<SaveControl.Save> finishing, Runnable finished) {
         return launch(application, video, false, pages, false, poster, line, work, finishing, finished);
     }
@@ -2073,6 +2073,8 @@ public final class MediaSave {
                 return L10n.t(application, "Not saved: that isn't an Instagram photo or video");
             case TOO_LARGE:
                 return L10n.t(application, "Not saved: the file is over 512 MB");
+            case RATE_LIMITED:
+                return L10n.t(application, "Rate limited by Instagram. Please wait and try again.");
             case CANCELLED:
                 return L10n.t(application, "Save canceled");
             case NETWORK_ERROR:

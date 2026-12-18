@@ -693,8 +693,8 @@ public final class StoryDownload {
         }
     }
 
-    /** The first id of [askAll]'s added rows: Download is 0 and Save all 1. */
-    private static final int MORE = 2;
+    /** The first id of [askAll]'s added rows: Download is 0, Save all is 1, Save all as photos is 2. */
+    private static final int MORE = 3;
 
     static void askAll(View button, Object media, List<?> stories, Consumer<List<?>> all, List<Row> more) {
         try {
@@ -704,7 +704,10 @@ public final class StoryDownload {
             }
             PopupMenu list = new PopupMenu(button.getContext(), button);
             list.getMenu().add(0, 0, 0, L10n.t("Download"));
-            if (stories.size() > 1) list.getMenu().add(0, 1, 1, L10n.t("Save all"));
+            if (stories.size() > 1) {
+                list.getMenu().add(0, 1, 1, L10n.t("Save all"));
+                list.getMenu().add(0, 2, 2, L10n.t("Save all as photos"));
+            }
             for (int at = 0; at < more.size(); at++) {
                 Row row = more.get(at);
                 list.getMenu().add(0, MORE + at, MORE + at, row.label).setEnabled(row.run != null);
@@ -713,6 +716,7 @@ public final class StoryDownload {
                 int id = row.getItemId();
                 if (id == 0) saveStory(button, media);
                 else if (id == 1) all.accept(stories);
+                else if (id == 2) saveStoriesAsPhotos(stories);
                 else if (id - MORE < more.size() && more.get(id - MORE).run != null) more.get(id - MORE).run.run();
                 return true;
             });
@@ -744,6 +748,43 @@ public final class StoryDownload {
     }
 
     /** Saves each of [stories] in order, as a carousel's pages are. A save that can't start says so. Never throws. */
+    /**
+     * Saves every story in [stories] as a photo (full-resolution still or high-res video cover frame)
+     * sequentially with rate-limit compliance (pacing + HTTP 429/503 Retry-After backoff).
+     */
+    public static void saveStoriesAsPhotos(List<?> stories) {
+        Context context = Utils.getContext().getApplicationContext();
+        try {
+            if (stories == null || stories.isEmpty()) {
+                Feedback.show(context, L10n.t(context, "No stories to save"), true);
+                return;
+            }
+            List<RateLimitedBatch.PhotoTarget> targets = new ArrayList<>(stories.size());
+            String poster = null;
+            for (Object media : stories) {
+                if (media == null) continue;
+                List<MediaSave.Rendition> pics = pictures(media);
+                if (pics.isEmpty()) continue;
+                PostDetails det = details(media);
+                if (poster == null && det != null && det.owner != null) poster = det.owner;
+                String id = InstagramMedia.mediaId(media);
+                targets.add(new RateLimitedBatch.PhotoTarget(
+                        pics,
+                        ReelDownload.renditions(media),
+                        InstagramMedia.dashManifest(media),
+                        det,
+                        true,
+                        id));
+            }
+            if (targets.isEmpty() || !RateLimitedBatch.savePhotos(context, targets, poster, FamilyNames.STORY_DOWNLOAD)) {
+                Feedback.show(context, L10n.t(context, "Download failed"), true);
+            }
+        } catch (Throwable t) {
+            HookStatus.threw(FamilyNames.STORY_DOWNLOAD, "story save all as photos", t);
+            Feedback.show(context, L10n.t(context, "Download failed"), true);
+        }
+    }
+
     private static void saveStories(List<?> stories) {
         Context context = Utils.getContext().getApplicationContext();
         try {
