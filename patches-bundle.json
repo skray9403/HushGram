@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-15T11:57:34",
-  "description": "## [0.0.26](https://github.com/SysAdminDoc/HushGram/compare/v0.0.25...v0.0.26) (2026-12-15)\n\n### Improvements\n\n* HushGram now patches Instagram 459.0.0.47.68 instead of 458.0.0.58.163. Get APKMirror's arm64-v8a bundle, build 386513489. 32-bit phones take build 386513438 (armeabi-v7a) and x86 emulators build 386513440.\n* **Tooling:** Built with the Morphe patches plugin 2.3.1.\n* **Tooling:** The release check holds Instagram 459's code contracts and its reviewed patch coverage on all three builds. It also reads a string lookup that jumps to a shared call the way the patches do.\n* **Tooling:** The core patch tests now run first, and the area test runs follow even when a core test fails, so one failing area can't hide a core failure.\n* **Tooling:** The fixture tests pin Instagram 459's own names and counts, and the release walk reads 459's carousel posts on Home.\n\n### Validation\n\nValidation: 16637 runtime tests passed locally. All 4224 patch tests passed too.",
-  "download_url": "https://github.com/SysAdminDoc/HushGram/releases/download/v0.0.26/patches-0.0.26.mpp",
+  "created_at": "2026-12-18T07:26:12",
+  "description": "## [0.0.27](https://github.com/skray9403/HushGram/releases/tag/v0.0.27)\n\n### Custom Features\n\n* **Filter regular posts from Reels** toggle button on any profile's top bar.\n* **Download all profile photos and reel covers** button on any profile's top bar.\n* **Save all stories as photos** one-tap button in the story viewer with rate-limit compliance (sequential pacing + HTTP 429/503 Retry-After backoff).\n* **Failed downloads** persistent retry list in HushGram settings > Downloads and Profile extras menu.",
+  "download_url": "https://github.com/skray9403/HushGram/releases/download/v0.0.27/patches-0.0.27.mpp",
   "signature_download_url": "",
-  "version": "0.0.26"
+  "version": "0.0.27"
 }
