@@ -74,9 +74,10 @@ public final class ProfileBulkDownload {
     /** Download mode selected by long-pressing the profile top-bar download button. */
     public enum Mode {
         ALL("All (photos, videos & reel covers)"),
+        IMAGES_ONLY("Only images"),
         PHOTOS_AND_VIDEOS("Only photos and videos"),
         REEL_COVERS_ONLY("Only reel covers"),
-        STORY_AS_IMAGES("Stories as images");
+        STORY_AS_IMAGES("Stories & highlights as images");
 
         final String label;
 
@@ -233,7 +234,7 @@ public final class ProfileBulkDownload {
                 if (stories.isEmpty()) {
                     String who = (poster != null && !poster.isEmpty()) ? "@" + poster : "this profile";
                     Utils.showToastShort(L10n.f(ctx,
-                            "Open %1$s's story first, then tap Download (or use the story header button)", who));
+                            "Open %1$s's story or highlights once first, then tap Download", who));
                     return;
                 }
                 StoryDownload.saveStoriesAsPhotos(stories);
@@ -273,7 +274,8 @@ public final class ProfileBulkDownload {
     static Extracted extractForMode(List<Object> mediaList, Mode mode) {
         Extracted out = new Extracted();
         if (mode == Mode.STORY_AS_IMAGES) return out;
-        boolean wantPhotosAndVideos = (mode == Mode.ALL || mode == Mode.PHOTOS_AND_VIDEOS);
+        boolean wantImages = (mode == Mode.ALL || mode == Mode.IMAGES_ONLY || mode == Mode.PHOTOS_AND_VIDEOS);
+        boolean wantVideos = (mode == Mode.ALL || mode == Mode.PHOTOS_AND_VIDEOS);
         boolean wantReelCovers = (mode == Mode.ALL || mode == Mode.REEL_COVERS_ONLY);
 
         for (Object media : mediaList) {
@@ -282,7 +284,7 @@ public final class ProfileBulkDownload {
                 String id = InstagramMedia.mediaId(media);
                 List<?> carousel = InstagramMedia.carouselMedia(media);
                 if (carousel != null && !carousel.isEmpty()) {
-                    if (!wantPhotosAndVideos) continue;
+                    if (!wantImages && !wantVideos) continue;
                     for (int i = 0; i < carousel.size(); i++) {
                         Object slide = carousel.get(i);
                         if (slide == null) continue;
@@ -291,8 +293,8 @@ public final class ProfileBulkDownload {
                         boolean isVideoSlide = !vids.isEmpty() || manifest != null;
                         PostDetails det = ReelDownload.details(media).onPage(i + 1);
                         if (isVideoSlide) {
-                            out.videos.add(new MediaSave.Item(true, vids, manifest, det));
-                        } else {
+                            if (wantVideos) out.videos.add(new MediaSave.Item(true, vids, manifest, det));
+                        } else if (wantImages) {
                             List<MediaSave.Rendition> pics = coverPictures(slide);
                             if (pics.isEmpty()) continue;
                             String slideId = InstagramMedia.mediaId(slide);
@@ -319,10 +321,10 @@ public final class ProfileBulkDownload {
                                 isVideo,
                                 id));
                     } else if (isVideo) {
-                        if (!wantPhotosAndVideos) continue;
+                        if (!wantVideos) continue;
                         out.videos.add(new MediaSave.Item(true, vids, manifest, det));
                     } else {
-                        if (!wantPhotosAndVideos) continue;
+                        if (!wantImages) continue;
                         List<MediaSave.Rendition> pics = coverPictures(media);
                         if (pics.isEmpty()) continue;
                         out.photos.add(new RateLimitedBatch.PhotoTarget(pics, null, null, det, false, id));

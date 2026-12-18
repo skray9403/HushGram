@@ -160,7 +160,9 @@ public final class RateLimitedBatch {
                     } else if (result.status == Downloader.Status.RATE_LIMITED) {
                         failed++;
                         consecutiveRateLimits++;
-                        FailedDownloads.add(application, target, "Rate limited");
+                        String rlReason = "Rate limited" + (result.reason != null && !result.reason.isEmpty() ? ": " + result.reason : "");
+                        android.util.Log.w("HushGramBulk", "Rate limited " + failedKey + " -> " + rlReason);
+                        FailedDownloads.add(application, target, rlReason);
                         if (consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS) {
                             rateLimitStopped = true;
                             for (int rem = index + 1; rem < total; rem++) {
@@ -173,8 +175,10 @@ public final class RateLimitedBatch {
                     } else {
                         failed++;
                         consecutiveRateLimits = 0;
-                        FailedDownloads.add(application, target,
-                                result.status == Downloader.Status.EXPIRED ? "Link expired" : "Download failed");
+                        String reason = (result.status != null ? result.status.name() : "ERROR")
+                                + (result.reason != null && !result.reason.isEmpty() ? ": " + result.reason : "");
+                        android.util.Log.w("HushGramBulk", "Failed " + failedKey + " -> " + reason);
+                        FailedDownloads.add(application, target, reason);
                     }
                 }
 
@@ -226,11 +230,18 @@ public final class RateLimitedBatch {
                 } else {
                     lastResult = stillJob.run(writer, save);
                 }
-            } catch (Throwable t) {
-                lastResult = Downloader.Result.fail(Downloader.Status.NETWORK_ERROR, t.getClass().getSimpleName());
-                if (lastResult.ok() && historyKey != null) {
-                    DownloadHistory.record(application, historyKey, writer, target.details);
+                if (lastResult.ok()) {
+                    if (historyKey != null) {
+                        DownloadHistory.record(application, historyKey, writer, target.details);
+                    }
+                    PhotoScrub.scrub(application, writer);
+                    PostMetadata.tag(application, writer, target.details);
+                    PostDate.apply(application, writer, target.details);
                 }
+            } catch (Throwable t) {
+                String msg = t.getMessage();
+                lastResult = Downloader.Result.fail(Downloader.Status.NETWORK_ERROR,
+                        t.getClass().getSimpleName() + (msg != null && !msg.isEmpty() ? ": " + msg : ""));
             } finally {
                 if (writer != null && !lastResult.ok()) {
                     try { writer.abandon(); } catch (Throwable ignored) { }

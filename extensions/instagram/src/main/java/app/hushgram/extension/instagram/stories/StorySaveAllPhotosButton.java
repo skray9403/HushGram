@@ -47,25 +47,25 @@ public final class StorySaveAllPhotosButton {
     static final String HOOK = "story save all photos button";
 
     private static volatile boolean added;
-    private static final int MAX_CACHED_REELS = 12;
-    private static final Map<String, List<WeakReference<Object>>> CACHED_BY_USER =
-            new LinkedHashMap<String, List<WeakReference<Object>>>(16, 0.75f, true) {
+    private static final int MAX_CACHED_USERS = 16;
+    private static final Map<String, Map<String, WeakReference<Object>>> CACHED_BY_USER =
+            new LinkedHashMap<String, Map<String, WeakReference<Object>>>(16, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, List<WeakReference<Object>>> eldest) {
-                    return size() > MAX_CACHED_REELS;
+                protected boolean removeEldestEntry(Map.Entry<String, Map<String, WeakReference<Object>>> eldest) {
+                    return size() > MAX_CACHED_USERS;
                 }
             };
 
-    /** Returns the most recently viewed story media items for [username], if still in memory. */
+    /** Returns all cached story and highlight media items viewed for [username] in this session. */
     @NonNull
     public static List<Object> cachedStoriesFor(@Nullable String username) {
         if (username == null || username.trim().isEmpty()) return Collections.emptyList();
         String key = username.trim().toLowerCase(Locale.ROOT);
         List<WeakReference<Object>> refs;
         synchronized (CACHED_BY_USER) {
-            refs = CACHED_BY_USER.get(key);
-            if (refs == null || refs.isEmpty()) return Collections.emptyList();
-            refs = new ArrayList<>(refs);
+            Map<String, WeakReference<Object>> byMediaId = CACHED_BY_USER.get(key);
+            if (byMediaId == null || byMediaId.isEmpty()) return Collections.emptyList();
+            refs = new ArrayList<>(byMediaId.values());
         }
         List<Object> out = new ArrayList<>(refs.size());
         for (WeakReference<Object> ref : refs) {
@@ -81,20 +81,29 @@ public final class StorySaveAllPhotosButton {
             Object owner = InstagramMedia.owner(currentMedia);
             String username = owner != null ? InstagramMedia.username(owner) : null;
             if (username == null || username.trim().isEmpty()) return;
-            String key = username.trim().toLowerCase(Locale.ROOT);
-            List<WeakReference<Object>> refs = new ArrayList<>();
+            String userKey = username.trim().toLowerCase(Locale.ROOT);
+            List<Object> collected = new ArrayList<>();
             List<?> items = reel == null || session == null ? null : reader.items(reel, session);
             if (items != null) {
                 for (Object item : items) {
                     Object m = item == null ? null : reader.media(item);
-                    if (m != null) refs.add(new WeakReference<>(m));
+                    if (m != null) collected.add(m);
                 }
             }
-            if (refs.isEmpty()) {
-                refs.add(new WeakReference<>(currentMedia));
+            if (collected.isEmpty()) {
+                collected.add(currentMedia);
             }
             synchronized (CACHED_BY_USER) {
-                CACHED_BY_USER.put(key, refs);
+                Map<String, WeakReference<Object>> byMediaId = CACHED_BY_USER.get(userKey);
+                if (byMediaId == null) {
+                    byMediaId = new LinkedHashMap<>();
+                    CACHED_BY_USER.put(userKey, byMediaId);
+                }
+                for (Object m : collected) {
+                    String mediaId = InstagramMedia.mediaId(m);
+                    String itemKey = (mediaId != null && !mediaId.isEmpty()) ? mediaId : ("obj_" + System.identityHashCode(m));
+                    byMediaId.put(itemKey, new WeakReference<>(m));
+                }
             }
         } catch (Throwable ignored) { }
     }
