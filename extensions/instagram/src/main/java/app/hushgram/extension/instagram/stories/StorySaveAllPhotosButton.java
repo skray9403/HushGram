@@ -24,10 +24,14 @@ import androidx.annotation.Nullable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 import app.hushgram.extension.instagram.download.DownloadTick;
+import app.hushgram.extension.instagram.download.InstagramMedia;
 import app.hushgram.extension.instagram.download.StoryDownload;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
@@ -43,6 +47,57 @@ public final class StorySaveAllPhotosButton {
     static final String HOOK = "story save all photos button";
 
     private static volatile boolean added;
+    private static final int MAX_CACHED_REELS = 12;
+    private static final Map<String, List<WeakReference<Object>>> CACHED_BY_USER =
+            new LinkedHashMap<String, List<WeakReference<Object>>>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, List<WeakReference<Object>>> eldest) {
+                    return size() > MAX_CACHED_REELS;
+                }
+            };
+
+    /** Returns the most recently viewed story media items for [username], if still in memory. */
+    @NonNull
+    public static List<Object> cachedStoriesFor(@Nullable String username) {
+        if (username == null || username.trim().isEmpty()) return Collections.emptyList();
+        String key = username.trim().toLowerCase(Locale.ROOT);
+        List<WeakReference<Object>> refs;
+        synchronized (CACHED_BY_USER) {
+            refs = CACHED_BY_USER.get(key);
+            if (refs == null || refs.isEmpty()) return Collections.emptyList();
+            refs = new ArrayList<>(refs);
+        }
+        List<Object> out = new ArrayList<>(refs.size());
+        for (WeakReference<Object> ref : refs) {
+            Object m = ref.get();
+            if (m != null) out.add(m);
+        }
+        return out;
+    }
+
+    private static void cacheStories(Object currentMedia, @Nullable Object reel, @Nullable Object session,
+            StoryDownloadButton.Reader reader) {
+        try {
+            Object owner = InstagramMedia.owner(currentMedia);
+            String username = owner != null ? InstagramMedia.username(owner) : null;
+            if (username == null || username.trim().isEmpty()) return;
+            String key = username.trim().toLowerCase(Locale.ROOT);
+            List<WeakReference<Object>> refs = new ArrayList<>();
+            List<?> items = reel == null || session == null ? null : reader.items(reel, session);
+            if (items != null) {
+                for (Object item : items) {
+                    Object m = item == null ? null : reader.media(item);
+                    if (m != null) refs.add(new WeakReference<>(m));
+                }
+            }
+            if (refs.isEmpty()) {
+                refs.add(new WeakReference<>(currentMedia));
+            }
+            synchronized (CACHED_BY_USER) {
+                CACHED_BY_USER.put(key, refs);
+            }
+        } catch (Throwable ignored) { }
+    }
 
     private StorySaveAllPhotosButton() {
     }
@@ -90,6 +145,7 @@ public final class StorySaveAllPhotosButton {
             }
             button.setTag(new Bound(media, reel, session));
             button.setVisibility(View.VISIBLE);
+            cacheStories(media, reel, session, reader);
         } catch (Throwable failure) {
             HookStatus.threw(FamilyNames.STORY_DOWNLOAD, HOOK, failure);
         }

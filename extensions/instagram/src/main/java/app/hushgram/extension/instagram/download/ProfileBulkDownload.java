@@ -5,7 +5,9 @@
 package app.hushgram.extension.instagram.download;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -42,6 +44,7 @@ import app.hushgram.extension.instagram.profile.ProfilePostFilter;
 import app.hushgram.extension.instagram.reels.HomeHeader;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
+import app.hushgram.extension.instagram.stories.StorySaveAllPhotosButton;
 import app.hushgram.extension.shared.L10n;
 import app.hushgram.extension.shared.Utils;
 import app.hushgram.extension.shared.diagnostics.HookStatus;
@@ -65,6 +68,80 @@ public final class ProfileBulkDownload {
     private static final long DRAG_INTERVAL_MS = 950L;
     private static final int MAX_STALE_DRAGS = 5;
     private static final long MAX_SCAN_MS = 5L * 60L * 1000L;
+    private static final String PREFS_NAME = "hushgram_profile_bulk_prefs";
+    private static final String PREF_MODE = "download_mode";
+
+    /** Download mode selected by long-pressing the profile top-bar download button. */
+    public enum Mode {
+        ALL("All (photos, videos & reel covers)"),
+        PHOTOS_AND_VIDEOS("Only photos and videos"),
+        REEL_COVERS_ONLY("Only reel covers"),
+        STORY_AS_IMAGES("Stories as images");
+
+        final String label;
+
+        Mode(String label) {
+            this.label = label;
+        }
+    }
+
+    /** Extracted download items for a chosen {@link Mode}. */
+    static final class Extracted {
+        final List<RateLimitedBatch.PhotoTarget> photos = new ArrayList<>();
+        final List<MediaSave.Item> videos = new ArrayList<>();
+    }
+
+    static Mode getMode(Context context) {
+        try {
+            SharedPreferences prefs = context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String raw = prefs.getString(PREF_MODE, Mode.ALL.name());
+            return Mode.valueOf(raw);
+        } catch (Throwable ignored) {
+            return Mode.ALL;
+        }
+    }
+
+    static void setMode(Context context, Mode mode) {
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(PREF_MODE, mode.name())
+                    .apply();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Long-press handler: shows a mode selector dialog so subsequent one-tap downloads use that mode. */
+    public static boolean showModePicker(View anchor, @Nullable Object user) {
+        try {
+            if (!wanted()) return false;
+            Context ctx = ProfileExtras.activityOf(anchor);
+            Mode[] modes = Mode.values();
+            String[] labels = new String[modes.length];
+            int checked = 0;
+            Mode current = getMode(ctx);
+            for (int i = 0; i < modes.length; i++) {
+                labels[i] = L10n.t(ctx, modes[i].label);
+                if (modes[i] == current) checked = i;
+            }
+            new AlertDialog.Builder(ctx)
+                    .setTitle(L10n.t(ctx, "Profile download mode"))
+                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                        Mode chosen = modes[which];
+                        setMode(ctx, chosen);
+                        anchor.setContentDescription(L10n.t(ctx, chosen.label));
+                        Utils.showToastShort(L10n.f(ctx, "Download mode: %1$s", labels[which]));
+                        dialog.dismiss();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        } catch (Throwable failure) {
+            HookStatus.threw(ROUTE, HOOK, failure);
+            return false;
+        }
+    }
 
     private static final Object LOCK = new Object();
     /** Collected Media items for the active profile posts tab, ordered newest-first as bound. */
@@ -148,19 +225,34 @@ public final class ProfileBulkDownload {
         try {
             if (!wanted()) return;
             Context ctx = ProfileExtras.activityOf(anchor);
+            Mode mode = getMode(ctx);
+            String poster = user != null ? InstagramMedia.username(user) : null;
+
+            if (mode == Mode.STORY_AS_IMAGES) {
+                List<Object> stories = StorySaveAllPhotosButton.cachedStoriesFor(poster);
+                if (stories.isEmpty()) {
+                    String who = (poster != null && !poster.isEmpty()) ? "@" + poster : "this profile";
+                    Utils.showToastShort(L10n.f(ctx,
+                            "Open %1$s's story first, then tap Download (or use the story header button)", who));
+                    return;
+                }
+                StoryDownload.saveStoriesAsPhotos(stories);
+                HookStatus.counted(ROUTE, "profile story images download started");
+                return;
+            }
+
             ViewGroup grid = ProfilePostFilter.activeRecyclerView();
             if (grid == null) {
                 Utils.showToastShort(L10n.t(ctx, "Open the profile's posts grid first"));
                 return;
             }
-            String poster = user != null ? InstagramMedia.username(user) : null;
             synchronized (LOCK) {
                 if (activeScan != null) {
                     activeScan.stop(true);
                     activeScan = null;
                     return;
                 }
-                Scanner scanner = new Scanner(ctx, grid, poster);
+                Scanner scanner = new Scanner(ctx, grid, poster, mode);
                 activeScan = scanner;
                 scanner.start();
             }
@@ -175,49 +267,70 @@ public final class ProfileBulkDownload {
      * every photo post (including every carousel photo slide) and the cover photo of every Reel.
      */
     static List<RateLimitedBatch.PhotoTarget> extractTargets(List<Object> mediaList) {
-        List<RateLimitedBatch.PhotoTarget> targets = new ArrayList<>();
+        return extractForMode(mediaList, Mode.ALL).photos;
+    }
+
+    static Extracted extractForMode(List<Object> mediaList, Mode mode) {
+        Extracted out = new Extracted();
+        if (mode == Mode.STORY_AS_IMAGES) return out;
+        boolean wantPhotosAndVideos = (mode == Mode.ALL || mode == Mode.PHOTOS_AND_VIDEOS);
+        boolean wantReelCovers = (mode == Mode.ALL || mode == Mode.REEL_COVERS_ONLY);
+
         for (Object media : mediaList) {
             if (media == null) continue;
             try {
                 String id = InstagramMedia.mediaId(media);
                 List<?> carousel = InstagramMedia.carouselMedia(media);
                 if (carousel != null && !carousel.isEmpty()) {
+                    if (!wantPhotosAndVideos) continue;
                     for (int i = 0; i < carousel.size(); i++) {
                         Object slide = carousel.get(i);
                         if (slide == null) continue;
-                        List<MediaSave.Rendition> pics = coverPictures(slide);
-                        if (pics.isEmpty()) continue;
-                        boolean isVideoSlide = !ReelDownload.renditions(slide).isEmpty()
-                                || InstagramMedia.dashManifest(slide) != null;
+                        List<MediaSave.Rendition> vids = ReelDownload.renditions(slide);
+                        String manifest = InstagramMedia.dashManifest(slide);
+                        boolean isVideoSlide = !vids.isEmpty() || manifest != null;
                         PostDetails det = ReelDownload.details(media).onPage(i + 1);
-                        String slideId = InstagramMedia.mediaId(slide);
-                        String key = (slideId != null && !slideId.isEmpty()) ? slideId : (id != null ? id + "_p" + (i + 1) : null);
-                        targets.add(new RateLimitedBatch.PhotoTarget(
-                                pics,
-                                isVideoSlide ? ReelDownload.renditions(slide) : null,
-                                isVideoSlide ? InstagramMedia.dashManifest(slide) : null,
-                                det,
-                                isVideoSlide,
-                                key));
+                        if (isVideoSlide) {
+                            out.videos.add(new MediaSave.Item(true, vids, manifest, det));
+                        } else {
+                            List<MediaSave.Rendition> pics = coverPictures(slide);
+                            if (pics.isEmpty()) continue;
+                            String slideId = InstagramMedia.mediaId(slide);
+                            String key = (slideId != null && !slideId.isEmpty()) ? slideId : (id != null ? id + "_p" + (i + 1) : null);
+                            out.photos.add(new RateLimitedBatch.PhotoTarget(pics, null, null, det, false, key));
+                        }
                     }
                 } else {
-                    boolean isReelOrVideo = ProfilePostFilter.isReel(null, media)
-                            || !ReelDownload.renditions(media).isEmpty()
-                            || InstagramMedia.dashManifest(media) != null;
-                    List<MediaSave.Rendition> pics = coverPictures(media);
-                    if (pics.isEmpty()) continue;
+                    boolean isReel = ProfilePostFilter.isReel(null, media);
+                    List<MediaSave.Rendition> vids = ReelDownload.renditions(media);
+                    String manifest = InstagramMedia.dashManifest(media);
+                    boolean isVideo = !vids.isEmpty() || manifest != null;
                     PostDetails det = ReelDownload.details(media);
-                    targets.add(new RateLimitedBatch.PhotoTarget(
-                            pics,
-                            isReelOrVideo ? ReelDownload.renditions(media) : null,
-                            isReelOrVideo ? InstagramMedia.dashManifest(media) : null,
-                            det,
-                            isReelOrVideo,
-                            id));
+
+                    if (isReel) {
+                        if (!wantReelCovers) continue;
+                        List<MediaSave.Rendition> pics = coverPictures(media);
+                        if (pics.isEmpty()) continue;
+                        out.photos.add(new RateLimitedBatch.PhotoTarget(
+                                pics,
+                                isVideo ? vids : null,
+                                isVideo ? manifest : null,
+                                det,
+                                isVideo,
+                                id));
+                    } else if (isVideo) {
+                        if (!wantPhotosAndVideos) continue;
+                        out.videos.add(new MediaSave.Item(true, vids, manifest, det));
+                    } else {
+                        if (!wantPhotosAndVideos) continue;
+                        List<MediaSave.Rendition> pics = coverPictures(media);
+                        if (pics.isEmpty()) continue;
+                        out.photos.add(new RateLimitedBatch.PhotoTarget(pics, null, null, det, false, id));
+                    }
                 }
             } catch (Throwable ignored) { }
         }
-        return targets;
+        return out;
     }
 
     /**
@@ -254,6 +367,7 @@ public final class ProfileBulkDownload {
         private final Context context;
         private final WeakReference<ViewGroup> gridRef;
         @Nullable private final String poster;
+        private final Mode mode;
         private final Handler main = new Handler(Looper.getMainLooper());
         private final long deadline = SystemClock.uptimeMillis() + MAX_SCAN_MS;
         private int lastCount = -1;
@@ -262,10 +376,11 @@ public final class ProfileBulkDownload {
         @Nullable private View pill;
         @Nullable private TextView statusLabel;
 
-        Scanner(Context context, ViewGroup grid, @Nullable String poster) {
+        Scanner(Context context, ViewGroup grid, @Nullable String poster, Mode mode) {
             this.context = context;
             this.gridRef = new WeakReference<>(grid);
             this.poster = poster;
+            this.mode = mode;
         }
 
         void start() {
@@ -318,12 +433,20 @@ public final class ProfileBulkDownload {
                 snapshot = new ArrayList<>(COLLECTED.values());
             }
             if (!startDownload) return;
-            List<RateLimitedBatch.PhotoTarget> targets = extractTargets(snapshot);
-            if (targets.isEmpty()) {
-                Utils.showToastShort(L10n.t(context, "No photos or reel covers found on this profile"));
+            Extracted extracted = extractForMode(snapshot, mode);
+            if (extracted.photos.isEmpty() && extracted.videos.isEmpty()) {
+                Utils.showToastShort(L10n.t(context, "No matching items found on this profile"));
                 return;
             }
-            RateLimitedBatch.savePhotos(context, targets, poster, ROUTE);
+            if (!extracted.photos.isEmpty()) {
+                RateLimitedBatch.savePhotos(context, extracted.photos, poster, ROUTE);
+            }
+            if (!extracted.videos.isEmpty()) {
+                for (int i = 0; i < extracted.videos.size(); i += MediaSave.MAX_BATCH_PAGES) {
+                    int end = Math.min(i + MediaSave.MAX_BATCH_PAGES, extracted.videos.size());
+                    MediaSave.saveBatch(context, new ArrayList<>(extracted.videos.subList(i, end)), null);
+                }
+            }
         }
 
         private void dragUp(ViewGroup grid) {
@@ -437,10 +560,11 @@ public final class ProfileBulkDownload {
                 && ripple.resourceId != 0) {
             button.setBackgroundResource(ripple.resourceId);
         }
-        button.setContentDescription(L10n.t(context, "Download all photos and reel covers"));
+        button.setContentDescription(L10n.t(context, getMode(context).label));
         final WeakReference<View> owner = new WeakReference<>(bar);
         final WeakReference<Object> userRef = new WeakReference<>(user);
         button.setOnClickListener(view -> press(view, owner.get(), userRef.get()));
+        button.setOnLongClickListener(view -> showModePicker(view, userRef.get()));
         return button;
     }
 
