@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,6 +20,9 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build extension & patches bundle
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: chmod +x gradlew && ./gradlew :extensions:instagram:compileReleaseJavaWithJavac :patches:assemble --dependency-verification=off
       - name: Upload Morphe patch bundle
         uses: actions/upload-artifact@v4
