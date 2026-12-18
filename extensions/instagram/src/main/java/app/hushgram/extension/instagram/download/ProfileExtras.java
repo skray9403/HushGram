@@ -547,8 +547,13 @@ public final class ProfileExtras {
                     entries.add(new ProfilePicture.Entry(filterLabel, view -> ProfilePostFilter.toggle(button, bar)));
                 }
                 if (ProfileBulkDownload.wanted()) {
-                    entries.add(new ProfilePicture.Entry(L10n.t(context, "Download all photos and reel covers"),
+                    ProfileBulkDownload.Mode mode = ProfileBulkDownload.getMode(context);
+                    entries.add(new ProfilePicture.Entry(
+                            L10n.f(context, "Download: %1$s", L10n.t(context, mode.label)),
                             view -> ProfileBulkDownload.press(button, bar, user)));
+                    entries.add(new ProfilePicture.Entry(
+                            L10n.t(context, "Download mode…"),
+                            view -> ProfileBulkDownload.showModePicker(button, user)));
                 }
             }
             int failedCount = FailedDownloads.count(context);
