@@ -16,7 +16,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build extension & patches bundle
-        run: ./gradlew :extensions:instagram:compileReleaseJavaWithJavac :patches:assemble --stacktrace
+        run: chmod +x gradlew && ./gradlew :extensions:instagram:compileReleaseJavaWithJavac :patches:assemble --stacktrace
       - name: Upload Morphe patch bundle
         uses: actions/upload-artifact@v4
         with:
