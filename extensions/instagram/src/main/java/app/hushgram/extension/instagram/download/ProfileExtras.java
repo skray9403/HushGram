@@ -551,6 +551,12 @@ public final class ProfileExtras {
                             view -> ProfileBulkDownload.press(button, bar, user)));
                 }
             }
+            int failedCount = FailedDownloads.count(context);
+            if (failedCount > 0) {
+                entries.add(new ProfilePicture.Entry(
+                        L10n.f(context, "Failed downloads (%1$d)", failedCount),
+                        view -> FailedDownloads.showDialog(context, null)));
+            }
             if (entries.isEmpty()) {
                 HookStatus.counted(ROUTE, EMPTY);
                 Utils.showToastShort(L10n.t(context, "Nothing to do for this profile"));

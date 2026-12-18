@@ -27,6 +27,9 @@ import android.preference.PreferenceScreen;
 import java.util.Set;
 
 import app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.Row;
+import android.preference.Preference;
+
+import app.hushgram.extension.instagram.download.FailedDownloads;
 import app.hushgram.extension.shared.L10n;
 
 /** Builds the Downloads category of HushGram settings. */
@@ -41,6 +44,20 @@ final class DownloadsCategory {
             PreferenceCategory downloads = category(screen, L10n.t("Downloads"), SettingsIcons.DOWNLOADS,
                     L10n.t("Save photos, videos and more, and choose where they go."));
             page.downloads = downloads;
+            Preference failedRow = new Preference(context);
+            failedRow.setTitle(L10n.t("Failed downloads"));
+            Runnable refreshFailed = () -> {
+                int n = FailedDownloads.count(context);
+                failedRow.setSummary(n == 0
+                        ? L10n.t("No failed downloads")
+                        : L10n.f("%1$d failed downloads — tap to retry or clear", n));
+            };
+            refreshFailed.run();
+            failedRow.setOnPreferenceClickListener(pref -> {
+                FailedDownloads.showDialog(context, refreshFailed);
+                return true;
+            });
+            downloads.addPreference(failedRow);
             if (build.contains(PatchFamily.VIDEO_DOWNLOAD)) {
                 downloads.addPreference(toggle(context, Settings.DOWNLOAD_VIDEOS, L10n.t("Download feed videos"),
                         L10n.t("Adds Download to the menu of a post in your feed with a video. Uses the quality below. "

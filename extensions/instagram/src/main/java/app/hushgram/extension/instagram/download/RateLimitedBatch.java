@@ -148,14 +148,24 @@ public final class RateLimitedBatch {
                         cancelled = true;
                         break;
                     }
+                    String failedKey = target.dedupeKey;
+                    if (failedKey == null || failedKey.isEmpty()) {
+                        MediaSave.Rendition bestPic = MediaSave.pictureOf(MediaSave.metaOnly(MediaSave.usable(target.pictures)));
+                        failedKey = bestPic != null ? bestPic.url : null;
+                    }
                     if (result.ok()) {
                         saved++;
                         consecutiveRateLimits = 0;
+                        FailedDownloads.remove(application, failedKey);
                     } else if (result.status == Downloader.Status.RATE_LIMITED) {
                         failed++;
                         consecutiveRateLimits++;
+                        FailedDownloads.add(application, target, "Rate limited");
                         if (consecutiveRateLimits >= MAX_CONSECUTIVE_RATE_LIMITS) {
                             rateLimitStopped = true;
+                            for (int rem = index + 1; rem < total; rem++) {
+                                FailedDownloads.add(application, unique.get(rem), "Paused for rate limit");
+                            }
                             Logger.diagnosticInfo(DiagnosticCategory.DOWNLOADS, SOURCE,
                                     () -> "stopping batch after repeated HTTP 429/503 responses");
                             break;
@@ -163,6 +173,8 @@ public final class RateLimitedBatch {
                     } else {
                         failed++;
                         consecutiveRateLimits = 0;
+                        FailedDownloads.add(application, target,
+                                result.status == Downloader.Status.EXPIRED ? "Link expired" : "Download failed");
                     }
                 }
 
