@@ -189,7 +189,7 @@ public final class ProfileBulkDownload {
                         if (pics.isEmpty()) continue;
                         boolean isVideoSlide = !ReelDownload.renditions(slide).isEmpty()
                                 || InstagramMedia.dashManifest(slide) != null;
-                        PostDetails det = ReelDownload.details(media).withPage(i + 1);
+                        PostDetails det = ReelDownload.details(media).onPage(i + 1);
                         String slideId = InstagramMedia.mediaId(slide);
                         String key = (slideId != null && !slideId.isEmpty()) ? slideId : (id != null ? id + "_p" + (i + 1) : null);
                         targets.add(new RateLimitedBatch.PhotoTarget(
